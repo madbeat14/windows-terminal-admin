@@ -1,0 +1,21 @@
+[package]
+name = "windows-terminal-admin"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-flash Windows Terminal elevated launcher via Task Scheduler"
+license = "MIT"
+repository = "https://github.com/madbeat14/windows-terminal-admin"
+
+[[bin]]
+name = "wt-admin"
+path = "src/main.rs"
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

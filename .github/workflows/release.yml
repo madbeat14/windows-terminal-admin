@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          show-progress: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Test
+        run: cargo test
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Install WiX 3.14
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31'
+          $archive = Join-Path $env:RUNNER_TEMP 'wix314-binaries.zip'
+          $wixDir = Join-Path $env:RUNNER_TEMP 'wix314'
+          Invoke-WebRequest -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $archive -UseBasicParsing
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "WiX 3.14 archive checksum mismatch: expected $expected, got $actual"
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $wixDir -Force
+          "WIX=$wixDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          "NSIS_DIR=C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build installers
+        shell: pwsh
+        run: pwsh -File installer/build-installers.ps1
+
+      - name: Generate sha256
+        shell: bash
+        run: |
+          sha256sum target/release/wt-admin.exe > WindowsTerminalAdmin.sha256
+          sha256sum target/release/bundle/msi/*.msi >> WindowsTerminalAdmin.sha256
+          sha256sum target/release/bundle/nsis/*-setup.exe >> WindowsTerminalAdmin.sha256
+          cat WindowsTerminalAdmin.sha256
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            target/release/wt-admin.exe
+            target/release/bundle/msi/*.msi
+            target/release/bundle/nsis/*-setup.exe
+            WindowsTerminalAdmin.sha256
+          generate_release_notes: true
